@@ -34,6 +34,7 @@ const getTransaction = async () => {
 				finalCheck = response.data.transactions[0].timestamp
 				fs.writeFileSync(path.join(__dirname, '../logs/final_check.log'), response.data.transactions[0].timestamp)
 			}
+			await checkTransaction(finalCheck, response.data.transactions)
 		}
 	}else {
 		let response
@@ -66,6 +67,56 @@ const addTransaction = async (data) => {
 	} catch (e) {
 		console.log(e)
 	}
+}
+
+const checkTransaction = async (finalCheck, data) => {
+	if (data.length === 0) return 
+
+	data = data.map((item) => item.swap_token_id)
+	console.log(data)
+	const now = new Date(finalCheck)
+	const twoMinutesAgo = new Date(now - 2*60*1000)
+	
+	const transactionIds = await Transaction.aggregate([
+		{
+			$match: {
+				timestamp: { $gte: twoMinutesAgo, $lte: now },
+				swap_token_id: { $in: data }
+			}
+		},
+		{
+			$group: {
+				_id: '$swap_token_id',
+				count: { $sum: 1 }
+			}
+		},
+		{
+			$match: {
+				count: { $gt: 1 }
+			}
+		}
+	])
+
+	const idList = transactionIds.map((item) => item._id)
+
+	const transactions = await Transaction.aggregate([
+		{
+			$match: {
+				timestamp: { $gte: twoMinutesAgo, $lte: now },
+				swap_token_id: { $in: idList },
+			}
+		}
+	])
+
+	console.log(idList, transactions)
+
+	for(let i = 0; i < global.chatId.length; i++) {
+		global.telegramBot.sendMessage(global.chatId[i], JSON.stringify(idList));
+	}
+
+
+	return transactions
+
 }
 
 module.exports = {
